@@ -156,7 +156,7 @@ int clampPercent(float value) {
   return result < 0 ? 0 : (result > 100 ? 100 : result);
 }
 float asUnit(const _NT_algorithm* self, Parameter parameter) {
-  return self->v[parameter] / 100.0f;
+  return nt_marbles::Clamp(self->v[parameter] / 100.0f, 0.0f, 1.0f);
 }
 
 int boundedIndex(int value, int maximum) {

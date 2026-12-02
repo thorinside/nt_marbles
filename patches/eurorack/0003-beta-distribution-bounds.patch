@@ -1,0 +1,66 @@
+diff --git a/marbles/random/distributions.h b/marbles/random/distributions.h
+index f107241..379bb42 100644
+--- a/marbles/random/distributions.h
++++ b/marbles/random/distributions.h
+@@ -45,0 +46,28 @@ const float kIcdfTableSize = 128.0f;
++inline float ClampUnitDistribution(float value) {
++  if (!(value > 0.0f)) {
++    return 0.0f;
++  }
++  if (value > 1.0f) {
++    return 1.0f;
++  }
++  return value;
++}
++
++inline float InterpolateIcdf(const float* table, float index) {
++  if (!(index > 0.0f)) {
++    return table[0];
++  }
++  if (index >= 1.0f) {
++    return table[128];
++  }
++  const float scaled = index * kIcdfTableSize;
++  const int32_t integral = static_cast<int32_t>(scaled);
++  if (integral >= 128) {
++    return table[128];
++  }
++  const float fractional = scaled - static_cast<float>(integral);
++  const float a = table[integral];
++  const float b = table[integral + 1];
++  return a + (b - a) * fractional;
++}
++
+@@ -48,0 +77,4 @@ inline float BetaDistributionSample(float uniform, float spread, float bias) {
++  uniform = ClampUnitDistribution(uniform);
++  spread = ClampUnitDistribution(spread);
++  bias = ClampUnitDistribution(bias);
++
+@@ -75 +107 @@ inline float BetaDistributionSample(float uniform, float spread, float bias) {
+-  float x1y1 = stmlib::Interpolate(
++  float x1y1 = InterpolateIcdf(
+@@ -77,3 +109,2 @@ inline float BetaDistributionSample(float uniform, float spread, float bias) {
+-      uniform,
+-      kIcdfTableSize);
+-  float x2y1 = stmlib::Interpolate(
++      uniform);
++  float x2y1 = InterpolateIcdf(
+@@ -81,3 +112,2 @@ inline float BetaDistributionSample(float uniform, float spread, float bias) {
+-      uniform,
+-      kIcdfTableSize);
+-  float x1y2 = stmlib::Interpolate(
++      uniform);
++  float x1y2 = InterpolateIcdf(
+@@ -85,3 +115,2 @@ inline float BetaDistributionSample(float uniform, float spread, float bias) {
+-      uniform,
+-      kIcdfTableSize);
+-  float x2y2 = stmlib::Interpolate(
++      uniform);
++  float x2y2 = InterpolateIcdf(
+@@ -89,2 +118 @@ inline float BetaDistributionSample(float uniform, float spread, float bias) {
+-      uniform,
+-      kIcdfTableSize);
++      uniform);
+@@ -104 +132 @@ inline float FastBetaDistributionSample(float uniform) {
+-  return stmlib::Interpolate(dist_icdf_4_3, uniform, kIcdfTableSize);
++  return InterpolateIcdf(dist_icdf_4_3, uniform);
