@@ -1,0 +1,82 @@
+diff --git a/marbles/ramp/ramp_extractor.cc b/marbles/ramp/ramp_extractor.cc
+index c522870..07e70a1 100644
+--- a/marbles/ramp/ramp_extractor.cc
++++ b/marbles/ramp/ramp_extractor.cc
+@@ -193,0 +194,10 @@ void RampExtractor::Process(
++        if (audio_rate_) {
++          audio_rate_ = false;
++          num_consistent_audio_rate_pulses_ = 0;
++          audio_rate_period_hysteresis_ = audio_rate_period_;
++          target_frequency_ = frequency_ = 0.0001f;
++          f_ratio_ = ratio.to_float() * kMaxRampValue;
++          max_train_phase_ = static_cast<float>(ratio.q);
++          next_f_ratio_ = f_ratio_;
++          next_max_train_phase_ = max_train_phase_;
++        }
+@@ -218,0 +229 @@ void RampExtractor::Process(
++        const bool was_audio_rate = audio_rate_;
+@@ -220,0 +232,13 @@ void RampExtractor::Process(
++          if (!was_audio_rate) {
++            float output_phase = train_phase_ * f_ratio_;
++            if (!(output_phase >= 0.0f) || output_phase >= 1024.0f) {
++              output_phase = 0.0f;
++            } else {
++              output_phase -= static_cast<float>(static_cast<int32_t>(output_phase));
++              if (output_phase < 0.0f || output_phase >= 1.0f) {
++                output_phase = 0.0f;
++              }
++            }
++            train_phase_ = output_phase;
++            reset_frequency_ = 0.0f;
++          }
+@@ -223 +247 @@ void RampExtractor::Process(
+-          bool no_glide = f_ratio_ != ratio.to_float();
++          bool no_glide = !was_audio_rate || f_ratio_ != ratio.to_float();
+@@ -251,0 +276,10 @@ void RampExtractor::Process(
++          if (was_audio_rate) {
++            if (!(train_phase_ >= 0.0f) || train_phase_ >= 1.0f) {
++              train_phase_ = 0.0f;
++            }
++            reset_frequency_ = 0.0f;
++            f_ratio_ = kMaxRampValue;
++            max_train_phase_ = 1.0f;
++            reset_counter_ = 1;
++          }
++
+diff --git a/marbles/random/lag_processor.cc b/marbles/random/lag_processor.cc
+index bd92ddd..623c6f4 100644
+--- a/marbles/random/lag_processor.cc
++++ b/marbles/random/lag_processor.cc
+@@ -39,0 +40,22 @@ using namespace stmlib;
++namespace {
++
++inline float InterpolateRaisedCosine(float phase) {
++  if (!(phase > 0.0f)) {
++    return lut_raised_cosine[0];
++  }
++  if (phase >= 1.0f) {
++    return lut_raised_cosine[LUT_RAISED_COSINE_SIZE - 1];
++  }
++  const float scaled = phase * static_cast<float>(LUT_RAISED_COSINE_SIZE - 1);
++  const int32_t index = static_cast<int32_t>(scaled);
++  if (index >= LUT_RAISED_COSINE_SIZE - 1) {
++    return lut_raised_cosine[LUT_RAISED_COSINE_SIZE - 1];
++  }
++  const float fractional = scaled - static_cast<float>(index);
++  const float a = lut_raised_cosine[index];
++  const float b = lut_raised_cosine[index + 1];
++  return a + (b - a) * fractional;
++}
++
++}  // namespace
++
+@@ -47,0 +70,6 @@ float LagProcessor::Process(float value, float smoothness, float phase) {
++  if (!(phase >= 0.0f)) {
++    phase = 0.0f;
++  } else if (phase > 1.0f) {
++    phase = 1.0f;
++  }
++
+@@ -79 +107 @@ float LagProcessor::Process(float value, float smoothness, float phase) {
+-  float warped_phase = Interpolate(lut_raised_cosine, phase, 256.0f);
++  float warped_phase = InterpolateRaisedCosine(phase);
