@@ -54,6 +54,12 @@ assert "reacquisition_samples_remaining_" in patch
 assert "external_clock_stabilization_samples_remaining_" in patch
 assert "\n+  uint32_t reacquisition_counter_" not in patch
 assert "\n+  int external_clock_stabilization_counter_" not in patch
+patch_0002 = (root / "patches/eurorack/0002-ramp-phase-and-lag-bounds.patch").read_text()
+assert "0002-ramp-phase-and-lag-bounds.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "InterpolateRaisedCosine" in patch_0002
+assert "was_audio_rate" in patch_0002
+assert "tests/dsp_hardening_test.cc" in makefile
 assert "third_party/eurorack" in source
 assert "#include \"marbles/random/t_generator.h\"" in source
 assert "#include \"marbles/random/x_y_generator.h\"" in source
@@ -121,4 +127,5 @@ for departure in ("D-NT-01", "D-NT-02", "D-NT-03", "D-NT-04", "D-NT-05", "D-NT-0
 for required_column in ("Original behavior", "NT adaptation and reason", "Verification method"):
     assert required_column in departures, required_column
 assert "0001-sample-rate-aware-ramp-extractor.patch" in departures
+assert "0002-ramp-phase-and-lag-bounds.patch" in departures
 print("verification contract checks passed")

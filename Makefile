@@ -7,6 +7,7 @@ NATIVE_CXX ?= c++
 TARGET := plugins/nt_marbles.o
 PACKAGE := nt_marbles-plugin.zip
 HOST_TEST := build/tests/host_boundary_test
+DSP_HARDENING_TEST := build/tests/dsp_hardening_test
 PLUGIN_TEST := build/tests/plugin_integration_test
 ENGINE_MATRIX_CONFIGS := 32000_24 44100_24 48000_4 48000_24 \
 	48000_256 88200_24 96000_24
@@ -104,6 +105,15 @@ $(HOST_TEST): tests/host_boundary_test.cc src/nt_marbles_host_boundary.h
 	@mkdir -p $(@D)
 	$(NATIVE_CXX) -std=c++11 -Wall -Wextra -Werror -I. $< -o $@
 
+$(DSP_HARDENING_TEST): tests/dsp_hardening_test.cc \
+		$(OVERLAY)/marbles/ramp/ramp_extractor.cc \
+		$(OVERLAY)/marbles/random/lag_processor.cc \
+		$(OVERLAY)/marbles/resources.cc \
+		$(OVERLAY)/stmlib/dsp/units.cc
+	@mkdir -p $(@D)
+	$(NATIVE_CXX) -std=c++11 -DTEST -Wall -Wextra -Werror \
+		-Wno-unused-parameter -I$(OVERLAY) $^ -o $@
+
 $(PLUGIN_TEST): tests/plugin_integration_test.cc $(HOST_SOURCES) $(MARBLES_SOURCES) \
 		src/marbles_factory_scales.h src/nt_marbles_host_boundary.h
 	@mkdir -p $(@D)
@@ -128,8 +138,9 @@ engine-matrix: $(ENGINE_MATRIX_TESTS)
 	@for matrix_test in $^; do $$matrix_test; done
 	@echo "engine configuration matrix passed"
 
-test: $(HOST_TEST) $(PLUGIN_TEST) engine-matrix
+test: $(HOST_TEST) $(DSP_HARDENING_TEST) $(PLUGIN_TEST) engine-matrix
 	$(HOST_TEST)
+	$(DSP_HARDENING_TEST)
 	$(PLUGIN_TEST)
 	python3 tests/control_surface_test.py
 	python3 tests/routing_contract_test.py
