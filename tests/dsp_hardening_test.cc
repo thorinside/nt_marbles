@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "marbles/ramp/ramp_extractor.h"
+#include "marbles/random/distributions.h"
 #include "marbles/random/lag_processor.h"
 #include "marbles/resources.h"
 
@@ -361,6 +362,89 @@ void TestLagProcessorEndpointsInteriorAndBounds() {
   assert(previous_glide > 1.5f);
 }
 
+void TestBetaDistributionEndpointsInteriorAndBounds() {
+  // Exact endpoints at u == 0.0f and u == 1.0f must select exact sub-table
+  // bounds without reading past dist_icdf_*[386] (index 128 of tail).
+  // Specifically, (1.0f - 0.95f) * 20.0f rounds above 1.0f in IEEE-754 float32,
+  // which previously blended dist_icdf_*[387] into the output.
+  const float spreads[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+  const float biases[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+  for (float s : spreads) {
+    for (float b : biases) {
+      const float lo = marbles::BetaDistributionSample(0.0f, s, b);
+      const float hi = marbles::BetaDistributionSample(1.0f, s, b);
+      assert(std::isfinite(lo) && lo == 0.0f);
+      assert(std::isfinite(hi) && hi == 1.0f);
+    }
+  }
+
+  // Boundary between head/body (u == 0.05f), body/tail (u == 0.95f), and
+  // largest representable float below 1.0f.
+  const float just_below_one = std::nextafter(1.0f, 0.0f);
+  const float boundary_us[] = {0.0f, 0.05f, 0.5f, 0.95f, just_below_one, 1.0f};
+  for (float s : spreads) {
+    for (float b : biases) {
+      for (float u : boundary_us) {
+        const float y = marbles::BetaDistributionSample(u, s, b);
+        assert(std::isfinite(y));
+        assert(y >= 0.0f && y <= 1.0f);
+      }
+    }
+  }
+
+  // Exact interior table knot check (bias=0.5 -> row 4, spread=0.5 -> col 4,
+  // u=0.5 -> body index 64 of dist_icdf_4_4).
+  const float center = marbles::BetaDistributionSample(0.5f, 0.5f, 0.5f);
+  assert(Near(center, marbles::dist_icdf_4_4[64], 1e-6f));
+  assert(Near(center, 0.5f, 1e-5f));
+
+  // Interior fractional interpolation in body, head, and tail sub-tables
+  // matches exact linear interpolation between adjacent table entries.
+  {
+    const float u_body = (40.25f) / 128.0f;
+    const float expected =
+        marbles::dist_icdf_4_4[40] +
+        (marbles::dist_icdf_4_4[41] - marbles::dist_icdf_4_4[40]) * 0.25f;
+    assert(Near(marbles::BetaDistributionSample(u_body, 0.5f, 0.5f), expected, 1e-6f));
+  }
+  {
+    const float u_head = (10.5f / 128.0f) * 0.05f;
+    const float expected =
+        marbles::dist_icdf_4_4[129 + 10] +
+        (marbles::dist_icdf_4_4[129 + 11] - marbles::dist_icdf_4_4[129 + 10]) * 0.5f;
+    assert(Near(marbles::BetaDistributionSample(u_head, 0.5f, 0.5f), expected, 1e-5f));
+  }
+  {
+    const float u_tail = 0.95f + (100.5f / 128.0f) * 0.05f;
+    const float scaled = (u_tail - 0.95f) * 20.0f * 128.0f;
+    const int32_t idx = static_cast<int32_t>(scaled);
+    const float frac = scaled - static_cast<float>(idx);
+    const float expected =
+        marbles::dist_icdf_4_4[258 + idx] +
+        (marbles::dist_icdf_4_4[258 + idx + 1] - marbles::dist_icdf_4_4[258 + idx]) * frac;
+    assert(Near(marbles::BetaDistributionSample(u_tail, 0.5f, 0.5f), expected, 1e-6f));
+  }
+
+  // Out-of-domain inputs (negative, > 1, NaN) clamp cleanly without OOB reads.
+  const float nan_v = std::numeric_limits<float>::quiet_NaN();
+  const float oob_vals[] = {-0.5f, 1.5f, nan_v};
+  for (float v : oob_vals) {
+    const float a = marbles::BetaDistributionSample(v, 0.5f, 0.5f);
+    const float b = marbles::BetaDistributionSample(0.5f, v, 0.5f);
+    const float c = marbles::BetaDistributionSample(0.5f, 0.5f, v);
+    assert(std::isfinite(a) && a >= 0.0f && a <= 1.0f);
+    assert(std::isfinite(b) && b >= 0.0f && b <= 1.0f);
+    assert(std::isfinite(c) && c >= 0.0f && c <= 1.0f);
+  }
+
+  // FastBetaDistributionSample endpoints and out-of-domain bounds.
+  assert(marbles::FastBetaDistributionSample(0.0f) == marbles::dist_icdf_4_3[0]);
+  assert(marbles::FastBetaDistributionSample(1.0f) == marbles::dist_icdf_4_3[128]);
+  assert(marbles::FastBetaDistributionSample(-0.5f) == marbles::dist_icdf_4_3[0]);
+  assert(marbles::FastBetaDistributionSample(1.5f) == marbles::dist_icdf_4_3[128]);
+  assert(marbles::FastBetaDistributionSample(nan_v) == marbles::dist_icdf_4_3[0]);
+}
+
 }  // namespace
 
 int main() {
@@ -372,5 +456,6 @@ int main() {
   TestRampExtractorMultipliedAndNonRampingTransitions();
   TestRampExtractorPauseResetAfterAudioRate();
   TestLagProcessorEndpointsInteriorAndBounds();
+  TestBetaDistributionEndpointsInteriorAndBounds();
   return 0;
 }

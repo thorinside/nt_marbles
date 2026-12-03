@@ -59,6 +59,11 @@ assert "0002-ramp-phase-and-lag-bounds.patch" in \
        (root / "patches/eurorack/README.md").read_text()
 assert "InterpolateRaisedCosine" in patch_0002
 assert "was_audio_rate" in patch_0002
+patch_0003 = (root / "patches/eurorack/0003-beta-distribution-bounds.patch").read_text()
+assert "0003-beta-distribution-bounds.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "InterpolateIcdf" in patch_0003
+assert "ClampUnitDistribution" in patch_0003
 assert "tests/dsp_hardening_test.cc" in makefile
 assert "third_party/eurorack" in source
 assert "#include \"marbles/random/t_generator.h\"" in source
@@ -128,4 +133,5 @@ for required_column in ("Original behavior", "NT adaptation and reason", "Verifi
     assert required_column in departures, required_column
 assert "0001-sample-rate-aware-ramp-extractor.patch" in departures
 assert "0002-ramp-phase-and-lag-bounds.patch" in departures
+assert "0003-beta-distribution-bounds.patch" in departures
 print("verification contract checks passed")

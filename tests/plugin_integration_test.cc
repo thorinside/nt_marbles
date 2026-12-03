@@ -1069,6 +1069,212 @@ void TestHostManagedPresetSurface() {
   assert(restored.values == hostPreset);
 }
 
+void TestSpreadCharacterizationAndBounds() {
+  // Exercise X Spread distribution shape progression (degenerate -> narrow bell
+  // -> broad bell -> uniform -> bimodal -> pure 2-state Bernoulli), diversity
+  // channel relationships, register transposition, per-clock latching, X/Y
+  // independence, and out-of-range parameter clamping through real step().
+  auto stddev = [](const std::vector<float>& values) {
+    const float m = Mean(values);
+    double acc = 0.0;
+    for (float v : values) {
+      const double d = static_cast<double>(v) - static_cast<double>(m);
+      acc += d * d;
+    }
+    return static_cast<float>(std::sqrt(acc / static_cast<double>(values.size())));
+  };
+  auto countEdgeAndCenter = [](const std::vector<float>& values,
+                               float* centerFrac, float* edgeFrac) {
+    int center = 0;
+    int edge = 0;
+    for (float v : values) {
+      if (std::fabs(v) <= 1.0f) ++center;
+      if (std::fabs(v) >= 4.0f) ++edge;
+    }
+    const float n = static_cast<float>(values.size());
+    *centerFrac = static_cast<float>(center) / n;
+    *edgeFrac = static_cast<float>(edge) / n;
+  };
+  auto runFixedClockNotes = [](const PitchSettings& settings, int measurePulses) {
+    Fixture fixture;
+    const int frames = kTestFrames;
+    const int period = std::max(frames * 4, NT_TEST_SAMPLE_RATE / 40);
+    std::vector<float> buses(kNT_lastBus * frames, 0.0f);
+    fixture.values[fixture.parameter("X Scale")] = settings.scale;
+    fixture.values[fixture.parameter("X Clock")] = settings.xClockRoute;
+    fixture.values[fixture.parameter("X Spread")] = settings.spread;
+    fixture.values[fixture.parameter("X Bias")] = settings.bias;
+    fixture.values[fixture.parameter("X Steps")] = settings.steps;
+    fixture.values[fixture.parameter("X Relationship")] = settings.relationship;
+    fixture.values[fixture.parameter("X Range")] = settings.xRange;
+    fixture.values[fixture.parameter("X Deja Vu")] = settings.xDejaVu;
+    fixture.values[fixture.parameter("Deja Vu Amount")] = settings.dejaVuAmount;
+    fixture.values[fixture.parameter("Deja Vu Length")] = settings.dejaVuLength;
+    fixture.values[fixture.parameter("Y Range")] = settings.yRange;
+    fixture.values[fixture.parameter("Y Spread")] = settings.ySpread;
+    fixture.values[fixture.parameter("Y Bias")] = settings.yBias;
+    fixture.values[fixture.parameter("Y Steps")] = settings.ySteps;
+    fixture.values[fixture.parameter("Y Divider")] = settings.yDivider;
+    fixture.values[fixture.parameter("X Register")] = settings.registerMode ? 1 : 0;
+    fixture.values[fixture.parameter("X Register CV")] = settings.registerMode ? 3 : 0;
+    fixture.values[fixture.parameter("Y Output")] = 21;
+
+    const int x1r = fixture.values[fixture.parameter("X1 Output")] - 1;
+    const int x2r = fixture.values[fixture.parameter("X2 Output")] - 1;
+    const int x3r = fixture.values[fixture.parameter("X3 Output")] - 1;
+    const int yr = fixture.values[fixture.parameter("Y Output")] - 1;
+    const int warmupPulses = 10;
+    const int totalPulses = warmupPulses + measurePulses;
+    const int totalSamples = totalPulses * period;
+    const int totalBlocks = (totalSamples + frames - 1) / frames;
+
+    PitchRun out;
+    int sampleIdx = 0;
+    for (int block = 0; block < totalBlocks; ++block) {
+      std::fill(buses.begin(), buses.end(), 0.0f);
+      float* clock = buses.data();
+      float* registerBus = buses.data() + 2 * frames;
+      for (int i = 0; i < frames; ++i) {
+        const int pos = (sampleIdx + i) % period;
+        clock[i] = pos < period / 2 ? 5.0f : 0.0f;
+        registerBus[i] = settings.registerVolts;
+      }
+      fixture.factory->step(fixture.algorithm, buses.data(), frames / 4);
+      for (int i = 0; i < frames; ++i) {
+        const int s = sampleIdx + i;
+        const int pulse = s / period;
+        const int pos = s % period;
+        if (pulse >= warmupPulses && pulse < totalPulses && pos == period / 2) {
+          out.x1.push_back(buses[x1r * frames + i]);
+          out.x2.push_back(buses[x2r * frames + i]);
+          out.x3.push_back(buses[x3r * frames + i]);
+          out.y.push_back(buses[yr * frames + i]);
+        }
+      }
+      sampleIdx += frames;
+    }
+    return out;
+  };
+
+  // Unquantized progression (Steps = 50%, Bias = 50%, Full -5..+5V):
+  PitchSettings base;
+  base.bias = 50;
+  base.steps = 50;
+  base.xRange = 2;
+  base.relationship = 0;
+
+  base.spread = 0;
+  const PitchRun deg0 = runFixedClockNotes(base, 120);
+  base.spread = 1;
+  const PitchRun deg1 = runFixedClockNotes(base, 120);
+  base.spread = 25;
+  const PitchRun narrowBell = runFixedClockNotes(base, 240);
+  base.spread = 50;
+  const PitchRun broadBell = runFixedClockNotes(base, 240);
+  base.spread = 75;
+  const PitchRun uniform = runFixedClockNotes(base, 240);
+  base.spread = 95;
+  const PitchRun bimodal = runFixedClockNotes(base, 240);
+  base.spread = 100;
+  const PitchRun bernoulli = runFixedClockNotes(base, 240);
+
+  // 0% and 1% collapse to degenerate constant 0V at Bias=50%, Full range.
+  assert(stddev(deg0.x1) < 1e-5f && Near(Mean(deg0.x1), 0.0f));
+  assert(stddev(deg1.x1) < 1e-5f && Near(Mean(deg1.x1), 0.0f));
+
+  // Standard deviation increases strictly from narrow bell -> broad bell ->
+  // uniform -> bimodal -> pure Bernoulli (~5.0V).
+  const float sd25 = stddev(narrowBell.x1);
+  const float sd50 = stddev(broadBell.x1);
+  const float sd75 = stddev(uniform.x1);
+  const float sd95 = stddev(bimodal.x1);
+  const float sd100 = stddev(bernoulli.x1);
+  assert(sd25 > 1.0f && sd25 < sd50);
+  assert(sd50 < sd75);
+  assert(sd75 < sd95);
+  assert(sd95 < sd100 && sd100 > 4.9f);
+
+  // Shape distinguishes bell (center-heavy) from bimodal/Bernoulli (edge-heavy).
+  float c50 = 0.0f, e50 = 0.0f, c95 = 0.0f, e95 = 0.0f, c100 = 0.0f, e100 = 0.0f;
+  countEdgeAndCenter(broadBell.x1, &c50, &e50);
+  countEdgeAndCenter(bimodal.x1, &c95, &e95);
+  countEdgeAndCenter(bernoulli.x1, &c100, &e100);
+  assert(c50 > e50);
+  assert(e95 > c95);
+  assert(c100 == 0.0f && e100 == 1.0f);
+  for (float v : bernoulli.x1) {
+    assert(std::fabs(v + 5.0f) < 1e-4f || std::fabs(v - 5.0f) < 1e-4f);
+  }
+
+  // Diversity relationships: Bump inverts X1/X3; Tilt inverts X1 and leaves X2 neutral.
+  base.spread = 0;
+  base.relationship = 1;  // Bump
+  const PitchRun bump0 = runFixedClockNotes(base, 120);
+  assert(stddev(bump0.x2) < 1e-5f);
+  assert(stddev(bump0.x1) > 4.9f && stddev(bump0.x3) > 4.9f);
+
+  base.relationship = 2;  // Tilt
+  const PitchRun tilt0 = runFixedClockNotes(base, 120);
+  base.spread = 100;
+  const PitchRun tilt100 = runFixedClockNotes(base, 120);
+  assert(stddev(tilt0.x3) < 1e-5f && stddev(tilt0.x1) > 4.9f);
+  assert(stddev(tilt100.x1) < 1e-5f && stddev(tilt100.x3) > 4.9f);
+  assert(!Different(tilt0.x2, tilt100.x2));
+
+  // Register mode: X Spread has zero effect at Bias=50%, +2V span at Bias=100%.
+  PitchSettings reg = base;
+  reg.relationship = 0;
+  reg.registerMode = true;
+  reg.registerVolts = 1.0f;
+  reg.bias = 50;
+  reg.spread = 0;
+  const PitchRun regMid0 = runFixedClockNotes(reg, 20);
+  reg.spread = 100;
+  const PitchRun regMid100 = runFixedClockNotes(reg, 20);
+  assert(!Different(regMid0.x1, regMid100.x1));
+  reg.bias = 100;
+  reg.spread = 0;
+  const PitchRun regHi0 = runFixedClockNotes(reg, 20);
+  reg.spread = 100;
+  const PitchRun regHi100 = runFixedClockNotes(reg, 20);
+  assert(std::fabs((Mean(regHi100.x1) - Mean(regHi0.x1)) - 2.0f) < 0.05f);
+
+  // X/Y independence: X Spread does not affect Y; Y Spread does not affect X.
+  PitchSettings xyA = base;
+  xyA.relationship = 0;
+  xyA.ySteps = 50;
+  xyA.yDivider = 11;
+  xyA.spread = 0;
+  xyA.ySpread = 50;
+  const PitchRun runA = runFixedClockNotes(xyA, 60);
+  xyA.spread = 100;
+  const PitchRun runB = runFixedClockNotes(xyA, 60);
+  assert(!Different(runA.y, runB.y));
+  xyA.spread = 0;
+  xyA.ySpread = 100;
+  const PitchRun runC = runFixedClockNotes(xyA, 60);
+  assert(!Different(runA.x1, runC.x1));
+  assert(stddev(runC.y) > 4.9f);
+
+  // Out-of-range parameter values in self->v[] clamp safely at the host boundary
+  // instead of indexing distributions_table out of bounds.
+  PitchSettings oobLow = base;
+  oobLow.relationship = 0;
+  oobLow.spread = -25;
+  const PitchRun clampedLow = runFixedClockNotes(oobLow, 40);
+  assert(stddev(clampedLow.x1) < 1e-5f && Near(Mean(clampedLow.x1), 0.0f));
+
+  PitchSettings oobHigh = base;
+  oobHigh.relationship = 0;
+  oobHigh.spread = 150;
+  const PitchRun clampedHigh = runFixedClockNotes(oobHigh, 40);
+  assert(stddev(clampedHigh.x1) > 4.5f);
+  for (float v : clampedHigh.x1) {
+    assert(std::isfinite(v));
+    assert(std::fabs(v + 5.0f) < 1e-4f || std::fabs(v - 5.0f) < 1e-4f);
+  }
+}
+
 }  // namespace
 
 uint8_t NT_screen[128 * 64];
@@ -1119,4 +1325,5 @@ int main() {
   TestOutputModes();
   TestControlSurface();
   TestHostManagedPresetSurface();
+  TestSpreadCharacterizationAndBounds();
 }
