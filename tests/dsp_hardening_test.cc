@@ -1,13 +1,21 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
+#include <new>
 #include <vector>
 
+#include "marbles/ramp/ramp_divider.h"
 #include "marbles/ramp/ramp_extractor.h"
+#include "marbles/ramp/slave_ramp.h"
 #include "marbles/random/distributions.h"
 #include "marbles/random/lag_processor.h"
+#include "marbles/random/random_sequence.h"
+#include "marbles/random/t_generator.h"
+#include "marbles_factory_scales.h"
 #include "marbles/resources.h"
+#include "stmlib/dsp/units.h"
 
 namespace {
 
@@ -445,6 +453,216 @@ void TestBetaDistributionEndpointsInteriorAndBounds() {
   assert(marbles::FastBetaDistributionSample(nan_v) == marbles::dist_icdf_4_3[0]);
 }
 
+void TestRegisterReplaySeedBounds() {
+  for (float value : {0.0f, 0.25f, 0.5f, 0.75f,
+                      std::nextafter(1.0f, 0.0f), 1.0f}) {
+    marbles::RandomGenerator generator;
+    generator.Init(1);
+    marbles::RandomStream stream;
+    stream.Init(&generator);
+    marbles::RandomSequence sequence;
+    sequence.Init(&stream);
+    sequence.Record();
+    const float recorded = sequence.NextValue(true, value);
+    // Compute the expected word in double precision, independently of the
+    // production float conversion (including rounding while storing 1+CV).
+    const uint32_t seed = static_cast<uint32_t>(std::fmin(
+        static_cast<double>(recorded) * 4294967296.0, 4294967295.0));
+    sequence.ReplayPseudoRandom(0xbeca55e5);
+    const float replay = sequence.NextValue(false, 0.0f);
+    const uint32_t hashed = (seed ^ 0xbeca55e5u) * 1664525u + 1013904223u;
+    assert(Near(replay, static_cast<float>(hashed) / marbles::kMaxUint32));
+    assert(std::isfinite(replay) && replay >= 0.0f && replay <= 1.0f);
+
+    // NextVector has a separate seed conversion: replay the original recorded
+    // endpoint without hashing, then verify the entire deterministic vector.
+    sequence.ReplayShifted(0);
+    float output[16];
+    sequence.NextVector(output, 16);
+    uint32_t word = seed;
+    for (float sample : output) {
+      assert(Near(sample, static_cast<float>(word) / marbles::kMaxUint32));
+      assert(std::isfinite(sample) && sample >= 0.0f && sample <= 1.0f);
+      word = word * 1664525u + 1013904223u;
+    }
+  }
+}
+
+void TestQuantizerEmptyThresholdsAndFactoryEndpoints() {
+  marbles::Scale empty;
+  empty.Init();
+  marbles::Quantizer quantizer;
+  quantizer.Init(empty);
+  // Default Y scale: one zero-weight degree. Higher thresholds used to leave
+  // first=255 and read voltage_[255], even with in-range Steps values.
+  for (int amount = 0; amount <= 100; ++amount) {
+    for (int note = -20; note <= 20; ++note) {
+      const float value = note * 0.25f;
+      const float output = quantizer.Process(value, amount / 100.0f, false);
+      assert(std::isfinite(output));
+      if (amount == 100) assert(Near(output, std::floor(value + 0.5f)));
+    }
+  }
+  for (const auto& scale : nt_marbles::kFactoryScales) {
+    quantizer.Init(scale);
+    for (int amount = 0; amount <= 100; ++amount) {
+      for (int note = -20; note <= 20; ++note) {
+        assert(std::isfinite(quantizer.Process(note * 0.25f, amount / 100.0f, false)));
+      }
+    }
+  }
+  // Invalid scales (negative/oversized degrees or non-positive/NaN interval)
+  // must be rejected cleanly without corrupting the active quantizer.
+  marbles::Scale invalid = empty;
+  invalid.num_degrees = -1;
+  quantizer.Init(invalid);
+  invalid.num_degrees = marbles::kMaxDegrees + 1;
+  quantizer.Init(invalid);
+  invalid = empty;
+  invalid.base_interval = -1.0f;
+  quantizer.Init(invalid);
+  invalid.base_interval = std::numeric_limits<float>::quiet_NaN();
+  quantizer.Init(invalid);
+  assert(std::isfinite(quantizer.Process(1.25f, 1.0f, false)));
+}
+
+void TestTGeneratorPatternBoundsAtUnityDraw() {
+  // Stream word 0x14f5a5a0u survives float32 round-trip and advances two LCG
+  // steps inside NextVector to 0xffffffd2u, which rounds to exact 1.0f when
+  // divided by 2^32. Without bounds checks, Drums reads drum_patterns[18] and
+  // Clusters reads divider_patterns[17] at bias == 0.0f or 1.0f.
+  const marbles::TGeneratorModel models[] = {
+      marbles::T_GENERATOR_MODEL_DRUMS,
+      marbles::T_GENERATOR_MODEL_CLUSTERS,
+      marbles::T_GENERATOR_MODEL_MARKOV,
+  };
+  for (marbles::TGeneratorModel model : models) {
+    for (float bias : {0.0f, 0.5f, 1.0f}) {
+      marbles::RandomGenerator generator;
+      generator.Init(1);
+      marbles::RandomStream stream;
+      stream.Init(&generator);
+      marbles::TGenerator t_gen;
+      t_gen.Init(&stream, 48000.0f);
+      // Preload mutate draw (0) + exact seed word that yields u[0] == 1.0f.
+      stream.Write(0u);
+      stream.Write(0x14f5a5a0u);
+      t_gen.set_model(model);
+      t_gen.set_bias(bias);
+      t_gen.set_deja_vu(0.0f);
+      t_gen.set_rate(0.0f);
+      t_gen.set_pulse_width_mean(0.5f);
+      t_gen.set_pulse_width_std(0.0f);
+      float ext[8] = {}, master[8] = {}, s0[8] = {}, s1[8] = {};
+      marbles::Ramps ramps = {ext, master, {s0, s1}};
+      bool gates[16] = {};
+      stmlib::GateFlags clocks[8] = {};
+      bool reset = true;
+      t_gen.Process(false, &reset, clocks, ramps, gates, 8);
+      for (int i = 0; i < 8; ++i) {
+        assert(std::isfinite(ext[i]) && std::isfinite(master[i]));
+        assert(std::isfinite(s0[i]) && std::isfinite(s1[i]));
+      }
+    }
+  }
+}
+
+void TestRampDividerPoisonedInitAndSlaveRampBounds() {
+  // Simulate dirty hardware SRAM containing non-0/1 bytes (0xAA). Without
+  // initializing reset_at_next_pulse_ in RampDivider::Init(), UBSan aborts on
+  // invalid bool load and the first wrap triggers a spurious divider reset.
+  alignas(marbles::RampDivider) uint8_t poisoned_buf[sizeof(marbles::RampDivider)];
+  alignas(marbles::RampDivider) uint8_t zero_buf[sizeof(marbles::RampDivider)];
+  std::memset(poisoned_buf, 0xAA, sizeof(poisoned_buf));
+  std::memset(zero_buf, 0x00, sizeof(zero_buf));
+  auto* poisoned = new (poisoned_buf) marbles::RampDivider();
+  auto* zeroed = new (zero_buf) marbles::RampDivider();
+  poisoned->Init();
+  zeroed->Init();
+  const float in[8] = {0.2f, 0.6f, 0.9f, 0.1f, 0.4f, 0.8f, 0.05f, 0.3f};
+  float out_poisoned[8] = {};
+  float out_zeroed[8] = {};
+  marbles::Ratio r = {1, 4};
+  poisoned->Process(r, in, out_poisoned, 8);
+  zeroed->Process(r, in, out_zeroed, 8);
+  for (int i = 0; i < 8; ++i) {
+    assert(std::isfinite(out_poisoned[i]));
+    assert(out_poisoned[i] == out_zeroed[i]);
+  }
+
+  // SlaveRamp pulse_length_ saturation prevents signed overflow on long idle.
+  marbles::SlaveRamp slave;
+  slave.Init();
+  float phase = 0.0f;
+  bool gate = false;
+  for (int i = 0; i < 64; ++i) {
+    slave.Process(0.0f, &phase, &gate);
+    assert(std::isfinite(phase));
+    assert(gate == (i < 32));
+  }
+}
+
+void TestRandomSequenceSelfCloneAndUnityJump() {
+  marbles::RandomGenerator generator;
+  generator.Init(1);
+  marbles::RandomStream stream;
+  stream.Init(&generator);
+  marbles::RandomSequence seq;
+  seq.Init(&stream);
+  seq.set_length(4);
+  seq.set_deja_vu(1.0f);
+  // Self-clone must be a safe no-op rather than overlapping std::copy UB.
+  const float before = seq.NextValue(false, 0.0f);
+  seq.Clone(seq);
+  assert(std::isfinite(before));
+  // Feed 0 (mutate=true) then 0xffffffffu (GetFloat()==1.0f) for random jump.
+  stream.Write(0u);
+  stream.Write(0xffffffffu);
+  const float jumped = seq.NextValue(false, 0.0f);
+  assert(std::isfinite(jumped) && jumped >= 0.0f && jumped <= 1.0f);
+}
+
+void TestSemitonesToRatioBounds() {
+  assert(Near(stmlib::SemitonesToRatio(0.0f), 1.0f));
+  assert(Near(stmlib::SemitonesToRatio(12.0f), 2.0f));
+  assert(Near(stmlib::SemitonesToRatio(-12.0f), 0.5f));
+  assert(Near(stmlib::SemitonesToRatio(-128.0f), stmlib::lut_pitch_ratio_high[0]));
+  const float max_ratio =
+      stmlib::lut_pitch_ratio_high[255] * stmlib::lut_pitch_ratio_low[255];
+  assert(Near(stmlib::SemitonesToRatio(128.0f), max_ratio));
+  assert(Near(stmlib::SemitonesToRatio(1000.0f), max_ratio));
+  assert(Near(stmlib::SemitonesToRatio(-128.5f), stmlib::lut_pitch_ratio_high[0]));
+  assert(Near(stmlib::SemitonesToRatio(-1000.0f), stmlib::lut_pitch_ratio_high[0]));
+  const float nan_v = std::numeric_limits<float>::quiet_NaN();
+  const float inf_v = std::numeric_limits<float>::infinity();
+  for (float v : {nan_v, -inf_v, inf_v, -1000.0f, 1000.0f}) {
+    const float r = stmlib::SemitonesToRatio(v);
+    assert(std::isfinite(r) && r > 0.0f);
+    const float rs = stmlib::SemitonesToRatioSafe(v);
+    assert(std::isfinite(rs) && rs >= 0.0f);
+  }
+}
+
+void TestRampExtractorFallingEdgeAndCounterGuards() {
+  marbles::RampExtractor extractor;
+  extractor.Init(1000.0f / 48000.0f, 48000.0f);
+  // Crafted simultaneous rising+falling flags on a fresh pulse have
+  // on_duration==0; the falling-edge PW adjustment must not divide by zero.
+  stmlib::GateFlags flags[64];
+  for (int i = 0; i < 64; ++i) {
+    flags[i] = (i % 16 == 0)
+        ? static_cast<stmlib::GateFlags>(stmlib::GATE_FLAG_RISING |
+                                         stmlib::GATE_FLAG_FALLING)
+        : static_cast<stmlib::GateFlags>(stmlib::GATE_FLAG_LOW);
+  }
+  float ramp[64] = {};
+  marbles::Ratio r = {1, 1};
+  extractor.Process(r, true, flags, ramp, 64);
+  for (float v : ramp) {
+    assert(std::isfinite(v) && v >= 0.0f && v <= 1.0f);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -457,5 +675,12 @@ int main() {
   TestRampExtractorPauseResetAfterAudioRate();
   TestLagProcessorEndpointsInteriorAndBounds();
   TestBetaDistributionEndpointsInteriorAndBounds();
+  TestQuantizerEmptyThresholdsAndFactoryEndpoints();
+  TestRegisterReplaySeedBounds();
+  TestTGeneratorPatternBoundsAtUnityDraw();
+  TestRampDividerPoisonedInitAndSlaveRampBounds();
+  TestRandomSequenceSelfCloneAndUnityJump();
+  TestSemitonesToRatioBounds();
+  TestRampExtractorFallingEdgeAndCounterGuards();
   return 0;
 }

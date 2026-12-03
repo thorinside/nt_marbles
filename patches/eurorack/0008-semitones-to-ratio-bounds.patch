@@ -1,0 +1,31 @@
+--- a/stmlib/dsp/units.h
++++ b/stmlib/dsp/units.h
+@@ -37,2 +37,2 @@
+-extern const float lut_pitch_ratio_high[257];
+-extern const float lut_pitch_ratio_low[257];
++extern const float lut_pitch_ratio_high[256];
++extern const float lut_pitch_ratio_low[256];
+@@ -41,0 +42,6 @@
++  if (!(pitch > 0.0f)) {
++    return lut_pitch_ratio_high[0];
++  }
++  if (pitch >= 256.0f) {
++    return lut_pitch_ratio_high[255] * lut_pitch_ratio_low[255];
++  }
+@@ -42,0 +49,6 @@
++  int32_t low_index = static_cast<int32_t>(pitch_fractional * 256.0f);
++  if (low_index < 0) {
++    low_index = 0;
++  } else if (low_index > 255) {
++    low_index = 255;
++  }
+@@ -45 +57 @@
+-      lut_pitch_ratio_low[static_cast<int32_t>(pitch_fractional * 256.0f)];
++      lut_pitch_ratio_low[low_index];
+@@ -48,0 +61,6 @@
++  if (!(semitones >= -1000.0f)) {
++    return 0.0f;
++  }
++  if (semitones > 1000.0f) {
++    semitones = 1000.0f;
++  }

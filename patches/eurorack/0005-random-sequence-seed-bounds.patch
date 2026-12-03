@@ -1,0 +1,27 @@
+--- a/marbles/random/random_sequence.h
++++ b/marbles/random/random_sequence.h
+@@ -72,0 +73,3 @@
++    if (this == &source) {
++      return;
++    }
+@@ -130 +133 @@
+-      uint32_t word = static_cast<float>(history_[h] * kMaxUint32);
++      uint32_t word = SeedToWord(history_[h]);
+@@ -184,0 +188,5 @@
++        if (step_ < 0) {
++          step_ = 0;
++        } else if (step_ >= length_) {
++          step_ = length_ - 1;
++        }
+@@ -210 +218 @@
+-    uint32_t word = static_cast<float>(seed * kMaxUint32);
++    uint32_t word = SeedToWord(seed);
+@@ -241,0 +250,8 @@
++  static inline uint32_t SeedToWord(float seed) {
++    // Register CV can record exactly 1.0f; 2^32 cannot be cast to uint32_t.
++    // Keep every interior seed unchanged and saturate before conversion.
++    if (!(seed > 0.0f)) return 0;
++    if (seed >= 1.0f) return 0xffffffffu;
++    return static_cast<uint32_t>(seed * kMaxUint32);
++  }
++

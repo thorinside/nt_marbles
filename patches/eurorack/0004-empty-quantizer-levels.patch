@@ -1,0 +1,12 @@
+--- a/marbles/random/quantizer.cc
++++ b/marbles/random/quantizer.cc
+@@ -44 +44 @@
+-  if (!n || n > kMaxDegrees || scale.base_interval == 0.0f) {
++  if (n <= 0 || n > kMaxDegrees || !(scale.base_interval > 0.0f)) {
+@@ -81,0 +82,6 @@
++    // The default one-degree scale has weight zero. Empty higher-threshold
++    // sets must still select its root, not the sentinel first index 0xff.
++    if (!bitmask) {
++      bitmask = 1;
++      first = last = 0;
++    }

@@ -152,8 +152,8 @@ struct NtMarblesAlgorithm : _NT_algorithm {
 };
 
 int clampPercent(float value) {
-  int result = static_cast<int>(value * 100.0f + 0.5f);
-  return result < 0 ? 0 : (result > 100 ? 100 : result);
+  const float bounded = nt_marbles::Clamp(value, 0.0f, 1.0f);
+  return static_cast<int>(bounded * 100.0f + 0.5f);
 }
 float asUnit(const _NT_algorithm* self, Parameter parameter) {
   return nt_marbles::Clamp(self->v[parameter] / 100.0f, 0.0f, 1.0f);
@@ -161,6 +161,13 @@ float asUnit(const _NT_algorithm* self, Parameter parameter) {
 
 int boundedIndex(int value, int maximum) {
   return value < 0 ? 0 : (value > maximum ? maximum : value);
+}
+
+int boundedParameter(const _NT_algorithm* self, Parameter parameter) {
+  const _NT_parameter& limits = kParameters[parameter];
+  const int value = self->v[parameter];
+  return value < limits.min ? limits.min :
+      (value > limits.max ? limits.max : value);
 }
 
 float normalizedParameterValue(const _NT_algorithm* self,
@@ -276,6 +283,8 @@ void writeOutput(const _NT_algorithm* self, Parameter route, Parameter mode,
 
 void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
   auto* algorithm = static_cast<NtMarblesAlgorithm*>(self);
+  // Reject malformed host sizes before multiplication or touching any buffer.
+  if (numFramesBy4 <= 0 || numFramesBy4 > algorithm->maxFrames / 4) return;
   const int frames = numFramesBy4 * 4;
   const float* tClock = inputBus(self, kTClockRoute, busFrames, frames);
   const float* xClock = inputBus(self, kXClockRoute, busFrames, frames);
@@ -292,34 +301,36 @@ void step(_NT_algorithm* self, float* busFrames, int numFramesBy4) {
         : static_cast<stmlib::GateFlags>(stmlib::GATE_FLAG_LOW);
     algorithm->previousXClock = algorithm->clocks[frames + i];
   }
-  algorithm->tGenerator.set_model(static_cast<marbles::TGeneratorModel>(self->v[kTModel]));
-  algorithm->tGenerator.set_range(static_cast<marbles::TGeneratorRange>(self->v[kTRange]));
-  algorithm->tGenerator.set_rate(self->v[kTRate]);
+  algorithm->tGenerator.set_model(static_cast<marbles::TGeneratorModel>(boundedParameter(self, kTModel)));
+  algorithm->tGenerator.set_range(static_cast<marbles::TGeneratorRange>(boundedParameter(self, kTRange)));
+  algorithm->tGenerator.set_rate(boundedParameter(self, kTRate));
   algorithm->tGenerator.set_bias(asUnit(self, kTBias));
   algorithm->tGenerator.set_jitter(asUnit(self, kTJitter));
-  algorithm->tGenerator.set_deja_vu(self->v[kTDejaVu] == 2 ? 0.5f :
-                                     (self->v[kTDejaVu] ? asUnit(self, kDejaVuAmount) : 0.0f));
+  const int tDejaVu = boundedParameter(self, kTDejaVu);
+  algorithm->tGenerator.set_deja_vu(tDejaVu == 2 ? 0.5f :
+                                     (tDejaVu ? asUnit(self, kDejaVuAmount) : 0.0f));
   algorithm->tGenerator.set_length(
       kDejaVuLengths[boundedIndex(self->v[kDejaVuLength], 11)]);
   algorithm->tGenerator.set_pulse_width_mean(asUnit(self, kTGateLength));
   algorithm->tGenerator.set_pulse_width_std(asUnit(self, kTGateRandomness));
   marbles::GroupSettings x = {};
-  x.control_mode = static_cast<marbles::ControlMode>(self->v[kXRelationship]);
-  x.voltage_range = static_cast<marbles::VoltageRange>(self->v[kXRange]);
+  x.control_mode = static_cast<marbles::ControlMode>(boundedParameter(self, kXRelationship));
+  x.voltage_range = static_cast<marbles::VoltageRange>(boundedParameter(self, kXRange));
   x.register_mode = self->v[kXRegister] != 0;
   x.spread = asUnit(self, kXSpread); x.bias = asUnit(self, kXBias); x.steps = asUnit(self, kXSteps);
-  x.deja_vu = self->v[kXDejaVu] == 2 ? 0.5f :
-              (self->v[kXDejaVu] ? asUnit(self, kDejaVuAmount) : 0.0f);
-  x.scale_index = self->v[kXScale];
+  const int xDejaVu = boundedParameter(self, kXDejaVu);
+  x.deja_vu = xDejaVu == 2 ? 0.5f :
+              (xDejaVu ? asUnit(self, kDejaVuAmount) : 0.0f);
+  x.scale_index = boundedParameter(self, kXScale);
   x.length = kDejaVuLengths[boundedIndex(self->v[kDejaVuLength], 11)];
   x.ratio = {1, 1};
   marbles::GroupSettings y = x;
   y.control_mode = marbles::CONTROL_MODE_IDENTICAL;
-  y.voltage_range = static_cast<marbles::VoltageRange>(self->v[kYRange]);
+  y.voltage_range = static_cast<marbles::VoltageRange>(boundedParameter(self, kYRange));
   y.register_mode = false; y.register_value = 0.0f;
   y.spread = asUnit(self, kYSpread); y.bias = asUnit(self, kYBias); y.steps = asUnit(self, kYSteps);
   y.deja_vu = 0.0f; y.length = 1;
-  y.ratio = kYDividerRatios[self->v[kYDivider]];
+  y.ratio = kYDividerRatios[boundedParameter(self, kYDivider)];
   const marbles::ClockSource xClockSource = xClock ? marbles::CLOCK_SOURCE_EXTERNAL
                                                     : marbles::CLOCK_SOURCE_INTERNAL_T1_T2_T3;
   const int scratchStride = algorithm->maxFrames;
@@ -456,7 +467,7 @@ void customUi(_NT_algorithm* self, const _NT_uiData& data) {
     const Parameter parameter = algorithm->xWorkspace
         ? kXRelationship : kTModel;
     const int maximum = algorithm->xWorkspace ? 2 : 5;
-    int value = self->v[parameter] + data.encoders[1];
+    int value = boundedParameter(self, parameter) + data.encoders[1];
     if (value < 0) value = maximum;
     if (value > maximum) value = 0;
     setFromUi(self, parameter, value);
@@ -465,7 +476,7 @@ void customUi(_NT_algorithm* self, const _NT_uiData& data) {
       !(data.lastButtons & kNT_encoderButtonR)) {
     const Parameter parameter = algorithm->xWorkspace
         ? kXDejaVu : kTDejaVu;
-    setFromUi(self, parameter, (self->v[parameter] + 1) % 3);
+    setFromUi(self, parameter, (boundedParameter(self, parameter) + 1) % 3);
   }
 }
 
@@ -484,15 +495,16 @@ void setupUi(_NT_algorithm* self, _NT_float3& pots) {
 }
 
 int formatInteger(char* text, int value) {
-  char reversed[4];
+  char reversed[10];
   int count = 0;
   const bool negative = value < 0;
-  unsigned int magnitude = static_cast<unsigned int>(
-      negative ? -value : value);
+  unsigned int magnitude = negative
+      ? (0u - static_cast<unsigned int>(value))
+      : static_cast<unsigned int>(value);
   do {
     reversed[count++] = static_cast<char>('0' + magnitude % 10);
     magnitude /= 10;
-  } while (magnitude && count < 4);
+  } while (magnitude && count < 10);
   int position = 0;
   if (negative) text[position++] = '-';
   while (count) text[position++] = reversed[--count];
@@ -516,7 +528,7 @@ int parameterString(_NT_algorithm* /*self*/, int parameter, int value,
 }
 
 void drawInteger(int x, int y, int value) {
-  char text[6];
+  char text[12];
   formatInteger(text, value);
   NT_drawText(x, y, text);
 }

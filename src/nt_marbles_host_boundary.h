@@ -4,7 +4,8 @@
 namespace nt_marbles {
 
 inline float Clamp(float value, float minimum, float maximum) {
-  return value < minimum ? minimum : (value > maximum ? maximum : value);
+  // Non-finite host CV/UI values must not reach float-to-integer DSP indices.
+  return !(value >= minimum) ? minimum : (value > maximum ? maximum : value);
 }
 
 inline float TRateFromPot(float normalized) {

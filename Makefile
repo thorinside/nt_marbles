@@ -3,15 +3,18 @@ ARM_CXX ?= arm-none-eabi-g++
 ARM_NM ?= arm-none-eabi-nm
 ARM_READELF ?= arm-none-eabi-readelf
 NATIVE_CXX ?= c++
+SANITIZER_FLAGS := -O1 -g -fsanitize=address,undefined \
+	-fno-sanitize-recover=all -fno-omit-frame-pointer
 
 TARGET := plugins/nt_marbles.o
 PACKAGE := nt_marbles-plugin.zip
-HOST_TEST := build/tests/host_boundary_test
-DSP_HARDENING_TEST := build/tests/dsp_hardening_test
-PLUGIN_TEST := build/tests/plugin_integration_test
+TEST_BUILD ?= build/tests
+HOST_TEST := $(TEST_BUILD)/host_boundary_test
+DSP_HARDENING_TEST := $(TEST_BUILD)/dsp_hardening_test
+PLUGIN_TEST := $(TEST_BUILD)/plugin_integration_test
 ENGINE_MATRIX_CONFIGS := 32000_24 44100_24 48000_4 48000_24 \
 	48000_256 88200_24 96000_24
-ENGINE_MATRIX_TESTS := $(addprefix build/tests/plugin_integration_test_,\
+ENGINE_MATRIX_TESTS := $(addprefix $(TEST_BUILD)/plugin_integration_test_,\
 	$(ENGINE_MATRIX_CONFIGS))
 BUILD := build
 UPSTREAM := third_party/eurorack
@@ -50,7 +53,8 @@ $(OVERLAY)/.prepared: scripts/prepare-eurorack-overlay.sh \
 
 $(MARBLES_SOURCES): $(OVERLAY)/.prepared
 
-$(BUILD)/host/%.o: src/%.cc $(OVERLAY)/.prepared
+$(BUILD)/host/%.o: src/%.cc src/marbles_factory_scales.h \
+		src/nt_marbles_host_boundary.h $(OVERLAY)/.prepared
 	@mkdir -p $(@D)
 	# Host boundary includes pinned upstream headers with intentional unused args.
 	$(ARM_CXX) $(MARBLES_CXXFLAGS) $(INCLUDES) -c $< -o $@
@@ -79,7 +83,8 @@ HOST_DYLIB_FLAGS := -std=c++11 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter \
 
 dylib: $(HOST_DYLIB)
 
-$(HOST_DYLIB): $(HOST_SOURCES) $(MARBLES_SOURCES) $(OVERLAY)/.prepared
+$(HOST_DYLIB): $(HOST_SOURCES) $(MARBLES_SOURCES) $(OVERLAY)/.prepared \
+		src/marbles_factory_scales.h src/nt_marbles_host_boundary.h
 	@mkdir -p $(@D)
 	$(NATIVE_CXX) $(HOST_DYLIB_FLAGS) $(INCLUDES) -Isrc $(HOST_DYLIB_LDFLAGS) \
 		-o $@ $(HOST_SOURCES) $(MARBLES_SOURCES)
@@ -105,16 +110,19 @@ $(HOST_TEST): tests/host_boundary_test.cc src/nt_marbles_host_boundary.h
 	@mkdir -p $(@D)
 	$(NATIVE_CXX) -std=c++11 -Wall -Wextra -Werror -I. $< -o $@
 
-$(DSP_HARDENING_TEST): tests/dsp_hardening_test.cc \
+$(DSP_HARDENING_TEST): tests/dsp_hardening_test.cc src/marbles_factory_scales.h \
+		$(OVERLAY)/.prepared \
 		$(OVERLAY)/marbles/ramp/ramp_extractor.cc \
 		$(OVERLAY)/marbles/random/lag_processor.cc \
+		$(OVERLAY)/marbles/random/quantizer.cc \
+		$(OVERLAY)/marbles/random/t_generator.cc \
 		$(OVERLAY)/marbles/resources.cc \
 		$(OVERLAY)/stmlib/dsp/units.cc
 	@mkdir -p $(@D)
 	$(NATIVE_CXX) -std=c++11 -DTEST -Wall -Wextra -Werror \
-		-Wno-unused-parameter -I$(OVERLAY) $^ -o $@
+		-Wno-unused-parameter -I$(OVERLAY) -Isrc $(filter %.cc,$^) -o $@
 
-$(PLUGIN_TEST): tests/plugin_integration_test.cc $(HOST_SOURCES) $(MARBLES_SOURCES) \
+$(PLUGIN_TEST): tests/plugin_integration_test.cc tests/parameter_boundary_cases.h $(HOST_SOURCES) $(MARBLES_SOURCES) $(OVERLAY)/.prepared \
 		src/marbles_factory_scales.h src/nt_marbles_host_boundary.h
 	@mkdir -p $(@D)
 	$(NATIVE_CXX) -std=c++11 -DTEST -Wall -Wextra -Werror \
@@ -122,8 +130,8 @@ $(PLUGIN_TEST): tests/plugin_integration_test.cc $(HOST_SOURCES) $(MARBLES_SOURC
 		tests/plugin_integration_test.cc $(HOST_SOURCES) $(MARBLES_SOURCES) -o $@
 
 define ENGINE_MATRIX_RULE
-build/tests/plugin_integration_test_$(1): tests/plugin_integration_test.cc \
-		$$(HOST_SOURCES) $$(MARBLES_SOURCES) src/marbles_factory_scales.h \
+$(TEST_BUILD)/plugin_integration_test_$(1): tests/plugin_integration_test.cc tests/parameter_boundary_cases.h \
+		$$(HOST_SOURCES) $$(MARBLES_SOURCES) $$(OVERLAY)/.prepared src/marbles_factory_scales.h \
 		src/nt_marbles_host_boundary.h
 	@mkdir -p $$(@D)
 	$$(NATIVE_CXX) -std=c++11 -DTEST \
@@ -135,7 +143,7 @@ endef
 $(foreach config,$(ENGINE_MATRIX_CONFIGS),$(eval $(call ENGINE_MATRIX_RULE,$(config))))
 
 engine-matrix: $(ENGINE_MATRIX_TESTS)
-	@for matrix_test in $^; do $$matrix_test; done
+	@set -e; for matrix_test in $^; do $$matrix_test; done
 	@echo "engine configuration matrix passed"
 
 test: $(HOST_TEST) $(DSP_HARDENING_TEST) $(PLUGIN_TEST) engine-matrix
@@ -147,7 +155,11 @@ test: $(HOST_TEST) $(DSP_HARDENING_TEST) $(PLUGIN_TEST) engine-matrix
 	python3 tests/persistence_contract_test.py
 	python3 tests/verification_contract_test.py
 
+sanitize:
+	$(MAKE) TEST_BUILD=build/sanitizers \
+		NATIVE_CXX="$(NATIVE_CXX) $(SANITIZER_FLAGS)" test
+
 clean:
 	rm -rf $(BUILD) plugins release $(PACKAGE) $(PACKAGE).sha256
 
-.PHONY: all clean dylib engine-matrix inspect package verify-overlay test
+.PHONY: all clean dylib engine-matrix inspect package sanitize verify-overlay test

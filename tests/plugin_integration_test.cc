@@ -2,7 +2,10 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <climits>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -113,10 +116,10 @@ struct Fixture {
     assert(requirements.sram >= sizeof(_NT_algorithm));
     assert(requirements.dtc > 0);
 
-    sram.resize(requirements.sram);
-    dram.resize(std::max<uint32_t>(requirements.dram, 1));
-    dtc.resize(std::max<uint32_t>(requirements.dtc, 1));
-    itc.resize(std::max<uint32_t>(requirements.itc, 1));
+    sram.assign(requirements.sram, 0xAA);
+    dram.assign(std::max<uint32_t>(requirements.dram, 1), 0xAA);
+    dtc.assign(std::max<uint32_t>(requirements.dtc, 1), 0xAA);
+    itc.assign(std::max<uint32_t>(requirements.itc, 1), 0xAA);
     _NT_algorithmMemoryPtrs pointers = {
         sram.data(), dram.data(), dtc.data(), itc.data()};
     algorithm = factory->construct(pointers, requirements, nullptr);
@@ -1275,6 +1278,8 @@ void TestSpreadCharacterizationAndBounds() {
   }
 }
 
+#include "parameter_boundary_cases.h"
+
 }  // namespace
 
 uint8_t NT_screen[128 * 64];
@@ -1315,7 +1320,17 @@ extern "C" void NT_drawShapeI(_NT_shape shape, int x0, int y0, int x1,
   gDrawnShapes.push_back({shape, x0, y0, x1, y1, colour});
 }
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::strcmp(argv[1], "--parameter-inventory") == 0) {
+    TestParameterInventory(true);
+    return 0;
+  }
+  if (argc == 2 && std::strcmp(argv[1], "--lifecycle-only") == 0) {
+    TestRepeatedLifecycle();
+    return 0;
+  }
+  TestRepeatedLifecycle();
+  TestEveryParameterValueAndBoundary();
   TestFactoryAndTRate();
   TestClockedTRhythm();
   TestPitchDefaultsAndRoutes();

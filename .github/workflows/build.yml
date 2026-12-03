@@ -36,6 +36,12 @@ jobs:
           make clean
           make test verify-overlay
 
+      - name: Address, undefined behavior, and leak sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: make sanitize
+
       - name: Package plugin
         run: |
           make ARM_CXX=arm-none-eabi-g++ package
