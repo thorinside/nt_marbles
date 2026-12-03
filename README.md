@@ -79,9 +79,11 @@ beside it.
 Compatibility changes are deliberately outside the submodule in ordered
 `patches/eurorack/*.patch` files. The current overlay makes the upstream clock
 extractor and remaining call-count timing windows sample-rate aware, normalizes
-`RampExtractor` phase/state at audio-rate mode transitions, and makes
-`LagProcessor` raised-cosine and `BetaDistributionSample` ICDF table lookups
-bounds-safe at all endpoints. `make`
+`RampExtractor` phase/state at audio-rate mode transitions, initializes
+`RampDivider` reset state and guards long-idle counters/divisions, and makes
+all upstream lookup tables, quantizer levels, pattern tables, and
+float-to-integer seed conversions bounds-safe at every endpoint (see
+[patches/eurorack/README.md](patches/eurorack/README.md)). `make`
 runs `scripts/prepare-eurorack-overlay.sh` and compiles `build/eurorack-overlay`,
 leaving the pinned checkout untouched. These verification commands are safe
 when the upstream checkout is clean:

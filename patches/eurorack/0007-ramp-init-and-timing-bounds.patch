@@ -1,0 +1,27 @@
+--- a/marbles/ramp/ramp_divider.h
++++ b/marbles/ramp/ramp_divider.h
+@@ -63,0 +64 @@
++    reset_at_next_pulse_ = false;
+--- a/marbles/ramp/ramp_extractor.cc
++++ b/marbles/ramp/ramp_extractor.cc
+@@ -318,2 +318,6 @@
+-    ++history_[current_pulse_].total_duration;
+-    if (flags & GATE_FLAG_HIGH) {
++    // Saturate pulse counters to prevent 32-bit wraparound to 0 on long pauses.
++    if (history_[current_pulse_].total_duration < 0xffffffffu) {
++      ++history_[current_pulse_].total_duration;
++    }
++    if ((flags & GATE_FLAG_HIGH) &&
++        history_[current_pulse_].on_duration < 0xffffffffu) {
+@@ -331 +335,3 @@
+-        average_pulse_width_ > 0.0f) {
++        average_pulse_width_ > 0.0f &&
++        average_pulse_width_ < 1.0f &&
++        history_[current_pulse_].on_duration > 0) {
+--- a/marbles/ramp/slave_ramp.h
++++ b/marbles/ramp/slave_ramp.h
+@@ -118 +118,3 @@
+-    ++pulse_length_;
++    if (pulse_length_ < 32) {
++      ++pulse_length_;
++    }

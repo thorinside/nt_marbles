@@ -20,6 +20,33 @@ sub-table interpolation bounds-safe at endpoints (including `uniform == 1.0f`,
 where `(1.0f - 0.95f) * 20.0f` rounds above `1.0f` in float32 and previously
 read one float past `dist_icdf_*[386]`).
 
+`0004-empty-quantizer-levels.patch` rejects invalid/non-positive scale degrees
+or base intervals in `Quantizer::Init` and falls back empty higher-threshold
+bitmasks (such as the default one-degree zero-weight Y scale) to degree 0
+instead of leaving the sentinel `first = 0xff` index that read `voltage_[255]`.
+
+`0005-random-sequence-seed-bounds.patch` saturates `RandomSequence` float-to-
+`uint32_t` seed conversions (`SeedToWord`) so a recorded `1.0f` endpoint does
+not overflow `uint32_t` (`2^32`), clamps random-jump `step_` to `[0, length_ - 1]`
+when `GetFloat()` rounds to `1.0f`, and short-circuits self-`Clone()` to avoid
+overlapping `std::copy` UB when leaving external-clock register mode.
+
+`0006-t-generator-pattern-bounds.patch` clamps `TGenerator` pattern and lookup
+indices (`drum_patterns[18]`, `divider_patterns[17]`, and `lut_logit[257]`) so
+uniform draws that round to `1.0f` in float32 (the top 128 `uint32_t` words)
+cannot read past the end of those tables at `bias == 0.0f` or `1.0f`.
+
+`0007-ramp-init-and-timing-bounds.patch` initializes `RampDivider::reset_at_next_pulse_`
+in `Init()` (preventing invalid-`bool` UB and spurious resets on non-zeroed SRAM),
+saturates `RampExtractor` pulse duration counters against 32-bit wraparound and
+guards its falling-edge pulse-width division against `pw >= 1.0f` or `on_duration == 0`,
+and saturates `SlaveRamp::pulse_length_` against signed `int` overflow.
+
+`0008-semitones-to-ratio-bounds.patch` fixes the `lut_pitch_ratio_high/low`
+`[257]` vs `[256]` declaration mismatch in `stmlib/dsp/units.h` and bounds-checks
+`SemitonesToRatio` and `SemitonesToRatioSafe` against out-of-range and non-finite
+inputs.
+
 `scripts/prepare-eurorack-overlay.sh` copies the required upstream trees under
 `build/eurorack-overlay/` and applies this ordered patch set there. Normal
 builds compile that staging copy, so `third_party/eurorack` remains read-only

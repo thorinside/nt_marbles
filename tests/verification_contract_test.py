@@ -64,7 +64,32 @@ assert "0003-beta-distribution-bounds.patch" in \
        (root / "patches/eurorack/README.md").read_text()
 assert "InterpolateIcdf" in patch_0003
 assert "ClampUnitDistribution" in patch_0003
+patch_0004 = (root / "patches/eurorack/0004-empty-quantizer-levels.patch").read_text()
+assert "0004-empty-quantizer-levels.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "if (!bitmask)" in patch_0004
+patch_0005 = (root / "patches/eurorack/0005-random-sequence-seed-bounds.patch").read_text()
+assert "0005-random-sequence-seed-bounds.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "SeedToWord" in patch_0005
+assert "if (this == &source)" in patch_0005
+patch_0006 = (root / "patches/eurorack/0006-t-generator-pattern-bounds.patch").read_text()
+assert "0006-t-generator-pattern-bounds.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "kNumDrumPatterns" in patch_0006
+assert "kNumDividerPatterns" in patch_0006
+patch_0007 = (root / "patches/eurorack/0007-ramp-init-and-timing-bounds.patch").read_text()
+assert "0007-ramp-init-and-timing-bounds.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "reset_at_next_pulse_ = false;" in patch_0007
+assert "average_pulse_width_ < 1.0f" in patch_0007
+patch_0008 = (root / "patches/eurorack/0008-semitones-to-ratio-bounds.patch").read_text()
+assert "0008-semitones-to-ratio-bounds.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "lut_pitch_ratio_high[256]" in patch_0008
 assert "tests/dsp_hardening_test.cc" in makefile
+assert "sanitize:" in makefile
+assert "make sanitize" in workflow
 assert "third_party/eurorack" in source
 assert "#include \"marbles/random/t_generator.h\"" in source
 assert "#include \"marbles/random/x_y_generator.h\"" in source
@@ -134,4 +159,9 @@ for required_column in ("Original behavior", "NT adaptation and reason", "Verifi
 assert "0001-sample-rate-aware-ramp-extractor.patch" in departures
 assert "0002-ramp-phase-and-lag-bounds.patch" in departures
 assert "0003-beta-distribution-bounds.patch" in departures
+assert "0004-empty-quantizer-levels.patch" in departures
+assert "0005-random-sequence-seed-bounds.patch" in departures
+assert "0006-t-generator-pattern-bounds.patch" in departures
+assert "0007-ramp-init-and-timing-bounds.patch" in departures
+assert "0008-semitones-to-ratio-bounds.patch" in departures
 print("verification contract checks passed")

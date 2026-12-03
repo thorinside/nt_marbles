@@ -1,0 +1,30 @@
+--- a/marbles/random/t_generator.cc
++++ b/marbles/random/t_generator.cc
+@@ -205 +205,9 @@
+-    drum_pattern_index_ = static_cast<int32_t>(kNumDrumPatterns * u);
++    // float(uint32_t) / 2^32 rounds to 1.0f for the top 128 words; clamp
++    // before indexing drum_patterns[kNumDrumPatterns].
++    int32_t index = !(u > 0.0f) ? 0
++        : (u >= 1.0f ? static_cast<int32_t>(kNumDrumPatterns) - 1
++                     : static_cast<int32_t>(kNumDrumPatterns * u));
++    if (index >= static_cast<int32_t>(kNumDrumPatterns)) {
++      index = static_cast<int32_t>(kNumDrumPatterns) - 1;
++    }
++    drum_pattern_index_ = static_cast<size_t>(index);
+@@ -238 +246,4 @@
+-    float probability = lut_logit[static_cast<int>(logit * 12.8f + 128.0f)];
++    int logit_index = !(logit >= -10.0f) ? 0
++        : static_cast<int>(logit * 12.8f + 128.0f);
++    CONSTRAIN(logit_index, 0, LUT_LOGIT_SIZE - 1);
++    float probability = lut_logit[logit_index];
+@@ -303,2 +314,8 @@
+-          pattern = divider_patterns[static_cast<size_t>(
+-              u * kNumDividerPatterns)];
++          // Bound the rounded-1.0f uniform endpoint to the final pattern entry.
++          size_t pattern_index = !(u > 0.0f) ? 0
++              : (u >= 1.0f ? kNumDividerPatterns - 1
++                           : static_cast<size_t>(u * kNumDividerPatterns));
++          if (pattern_index >= kNumDividerPatterns) {
++            pattern_index = kNumDividerPatterns - 1;
++          }
++          pattern = divider_patterns[pattern_index];

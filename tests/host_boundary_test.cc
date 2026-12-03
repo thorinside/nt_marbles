@@ -1,5 +1,7 @@
 #include <cassert>
 #include <cmath>
+#include <limits>
+#include <initializer_list>
 
 #include "src/nt_marbles_host_boundary.h"
 
@@ -90,4 +92,16 @@ int main() {
   assert(Near(nt_marbles::RegisterValueFromVolts(0.0f), 0.5f));
   assert(Near(nt_marbles::RegisterValueFromVolts(5.0f), 1.0f));
   assert(Near(nt_marbles::RegisterValueFromVolts(8.0f), 1.0f));
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  for (float value : {nan, -inf, inf}) {
+    assert(std::isfinite(nt_marbles::TRateFromPot(value)));
+    assert(std::isfinite(nt_marbles::PotFromTRate(value)));
+    assert(nt_marbles::TRangeFromPot(value) >= 0);
+    assert(nt_marbles::TRangeFromPot(value) <= 2);
+    assert(std::isfinite(nt_marbles::RegisterValueFromVolts(value)));
+  }
+  assert(nt_marbles::Clamp(nan, 0.0f, 1.0f) == 0.0f);
+  assert(nt_marbles::RegisterValueFromVolts(-inf) == 0.0f);
+  assert(nt_marbles::RegisterValueFromVolts(inf) == 1.0f);
 }
