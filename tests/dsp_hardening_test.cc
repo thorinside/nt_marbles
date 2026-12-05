@@ -445,7 +445,15 @@ void TestBetaDistributionEndpointsInteriorAndBounds() {
     assert(std::isfinite(c) && c >= 0.0f && c <= 1.0f);
   }
 
-  // FastBetaDistributionSample endpoints and out-of-domain bounds.
+  // FastBetaDistributionSample routes through distributions_table[43] (exact
+  // alias for dist_icdf_4_3) to avoid GOT + ABS32 relocation collisions.
+  assert(marbles::distributions_table[43] == marbles::dist_icdf_4_3);
+  assert(marbles::distributions_table[53] == marbles::dist_icdf_4_3);
+  for (int i = 0; i <= 16; ++i) {
+    const float u = static_cast<float>(i) / 16.0f;
+    assert(marbles::FastBetaDistributionSample(u) ==
+           marbles::InterpolateIcdf(marbles::dist_icdf_4_3, u));
+  }
   assert(marbles::FastBetaDistributionSample(0.0f) == marbles::dist_icdf_4_3[0]);
   assert(marbles::FastBetaDistributionSample(1.0f) == marbles::dist_icdf_4_3[128]);
   assert(marbles::FastBetaDistributionSample(-0.5f) == marbles::dist_icdf_4_3[0]);

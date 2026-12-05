@@ -47,6 +47,15 @@ and saturates `SlaveRamp::pulse_length_` against signed `int` overflow.
 `SemitonesToRatio` and `SemitonesToRatioSafe` against out-of-range and non-finite
 inputs.
 
+`0009-avoid-got-abs32-relocation-collision.patch` routes
+`FastBetaDistributionSample` through `distributions_table[43]` (the same
+`dist_icdf_4_3` table) and removes the unused `lookup_table_table` pointer array
+so no symbol carries both an `R_ARM_GOT_BREL` code relocation and an
+`R_ARM_ABS32` data relocation. On the disting NT on-device ELF loader, that
+combination overwrote `distributions_table[43]` with the symbol's GOT offset,
+causing `X Spread < 50%` to read bogus floats and emit `+2.147e9 V` onto X CV
+outputs.
+
 `scripts/prepare-eurorack-overlay.sh` copies the required upstream trees under
 `build/eurorack-overlay/` and applies this ordered patch set there. Normal
 builds compile that staging copy, so `third_party/eurorack` remains read-only

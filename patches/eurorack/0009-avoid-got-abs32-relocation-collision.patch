@@ -1,0 +1,32 @@
+diff --git a/marbles/random/distributions.h b/marbles/random/distributions.h
+--- a/marbles/random/distributions.h
++++ b/marbles/random/distributions.h
+@@ -130,4 +130,6 @@
+ // Pre-computed beta(3, 3) with a fatter tail.
+ inline float FastBetaDistributionSample(float uniform) {
+-  return InterpolateIcdf(dist_icdf_4_3, uniform);
++  const size_t kFastBetaCell =
++      (kNumBiasValues - 1) * (kNumRangeValues + 1) + 3;
++  return InterpolateIcdf(distributions_table[kFastBetaCell], uniform);
+ }
+diff --git a/marbles/resources.cc b/marbles/resources.cc
+--- a/marbles/resources.cc
++++ b/marbles/resources.cc
+@@ -238,9 +238,2 @@
+ 
+-
+-const float* lookup_table_table[] = {
+-  lut_raised_cosine,
+-  lut_sine,
+-  lut_logit,
+-};
+-
+ const float dist_icdf_0_0[] = {
+diff --git a/marbles/resources.h b/marbles/resources.h
+--- a/marbles/resources.h
++++ b/marbles/resources.h
+@@ -43,4 +43,2 @@
+ 
+-extern const float* lookup_table_table[];
+-
+ extern const float* distributions_table[];

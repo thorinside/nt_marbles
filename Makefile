@@ -67,6 +67,7 @@ inspect: $(TARGET)
 	$(ARM_READELF) -h $(TARGET)
 	$(ARM_NM) -g $(TARGET) | grep -E 'pluginEntry$$'
 	! $(ARM_NM) -u $(TARGET) | grep -E '__aeabi_'
+	python3 scripts/check-elf-relocations.py $(ARM_READELF) $(TARGET)
 
 # Native host build for nt_emu / VCV Rack (not part of the hardware build)
 HOST_OS := $(shell uname -s)

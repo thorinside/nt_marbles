@@ -87,6 +87,11 @@ patch_0008 = (root / "patches/eurorack/0008-semitones-to-ratio-bounds.patch").re
 assert "0008-semitones-to-ratio-bounds.patch" in \
        (root / "patches/eurorack/README.md").read_text()
 assert "lut_pitch_ratio_high[256]" in patch_0008
+patch_0009 = (root / "patches/eurorack/0009-avoid-got-abs32-relocation-collision.patch").read_text()
+assert "0009-avoid-got-abs32-relocation-collision.patch" in \
+       (root / "patches/eurorack/README.md").read_text()
+assert "distributions_table[kFastBetaCell]" in patch_0009
+assert "scripts/check-elf-relocations.py" in makefile
 assert "tests/dsp_hardening_test.cc" in makefile
 assert "sanitize:" in makefile
 assert "make sanitize" in workflow
@@ -164,4 +169,5 @@ assert "0005-random-sequence-seed-bounds.patch" in departures
 assert "0006-t-generator-pattern-bounds.patch" in departures
 assert "0007-ramp-init-and-timing-bounds.patch" in departures
 assert "0008-semitones-to-ratio-bounds.patch" in departures
+assert "0009-avoid-got-abs32-relocation-collision.patch" in departures
 print("verification contract checks passed")
