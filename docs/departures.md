@@ -17,7 +17,7 @@ boundary adaptations, not hidden changes to that source.
 | D-NT-07 | X Steps is a physical pot, so upstream `Settings::Init` has no stored power-on position; at the midpoint Marbles passes unquantized continuous random voltage. | A new NT instance defaults X Steps to 75%, making the selected factory scale active and audible. The live X screen shows both the scale name and Steps value; 50% remains available for the original unquantized midpoint. | Run the real plugin integration test, which asserts the 75% default and proves output pitch classes belong to the selected C major and Pelog factory tables. |
 | D-NT-08 | Both official manuals say Y defaults to X2 ÷16, while final firmware initializes `y_divider` to 128 and its twelve-way lookup selects ÷8. | NT follows the final pinned implementation and defaults to the explicitly displayed 1/8 ratio. The source/manual conflict is recorded rather than silently choosing one account. | Compare the official printed/web manuals with `Settings::Init`, `y_divider_ratios`, and the real parameter-default/enum tests. |
 
-The compatibility overlay contains eight non-musical portability/safety
+The compatibility overlay contains nine non-musical portability/safety
 corrections: `0001-sample-rate-aware-ramp-extractor.patch` converts the
 extractor's fixed 32 kHz time constants and the original
 register-reacquisition/X-clock call counters to elapsed samples at the active
@@ -40,7 +40,11 @@ metadata, `0005-random-sequence-seed-bounds.patch` saturates `RandomSequence`
 and falling-edge pulse-width division, and saturates `SlaveRamp::pulse_length_`,
 and `0008-semitones-to-ratio-bounds.patch` aligns `lut_pitch_ratio_high/low`
 declarations to their 256-entry definitions and bounds-checks `SemitonesToRatio`
-and `SemitonesToRatioSafe`. None alters the musical model or normal
-divided-clock semantics.
+and `SemitonesToRatioSafe`, and `0009-avoid-got-abs32-relocation-collision.patch`
+routes `FastBetaDistributionSample` through `distributions_table` and drops the
+unused `lookup_table_table` array so no symbol mixes `R_ARM_GOT_BREL` and
+`R_ARM_ABS32` relocations (avoiding a disting NT on-device ELF loader defect
+that corrupted `distributions_table[43]` whenever `X Spread < 50%`). None alters
+the musical model or normal divided-clock semantics.
 Normal builds patch a staging copy; `make verify-overlay` also proves the
 ordered patch series applies/removes cleanly against the pinned checkout.

@@ -1278,6 +1278,41 @@ void TestSpreadCharacterizationAndBounds() {
   }
 }
 
+void TestClustersSpreadSweepBounds() {
+  const int frames = kTestFrames;
+  std::vector<float> buses(kNT_lastBus * frames, 0.0f);
+  for (int xRange : {0, 2}) {  // Narrow (0..2 V) and Full (-5..+5 V)
+    Fixture fixture;
+    fixture.values[fixture.parameter("T Clock")] = 0;
+    fixture.values[fixture.parameter("X Clock")] = 0;
+    fixture.values[fixture.parameter("T Model")] = 1;  // Clusters
+    fixture.values[fixture.parameter("T Rate")] = 30;  // 75%
+    fixture.values[fixture.parameter("T Jitter")] = 25;
+    fixture.values[fixture.parameter("X Range")] = xRange;
+    fixture.values[fixture.parameter("X Steps")] = 75;
+    const int xRoutes[] = {
+        fixture.values[fixture.parameter("X1 Output")],
+        fixture.values[fixture.parameter("X2 Output")],
+        fixture.values[fixture.parameter("X3 Output")]};
+    const float lo = xRange == 0 ? -0.5f : -6.0f;
+    const float hi = xRange == 0 ? 2.5f : 6.0f;
+    const int spreads[] = {50, 45, 35, 25, 10, 0, 75, 100};
+    for (int spread : spreads) {
+      fixture.values[fixture.parameter("X Spread")] = spread;
+      for (int block = 0; block < 80; ++block) {
+        std::fill(buses.begin(), buses.end(), 0.0f);
+        fixture.factory->step(fixture.algorithm, buses.data(), frames / 4);
+        for (int route : xRoutes) {
+          const float* out = buses.data() + (route - 1) * frames;
+          for (int i = 0; i < frames; ++i) {
+            assert(std::isfinite(out[i]) && out[i] >= lo && out[i] <= hi);
+          }
+        }
+      }
+    }
+  }
+}
+
 #include "parameter_boundary_cases.h"
 
 }  // namespace
@@ -1341,4 +1376,5 @@ int main(int argc, char** argv) {
   TestControlSurface();
   TestHostManagedPresetSurface();
   TestSpreadCharacterizationAndBounds();
+  TestClustersSpreadSweepBounds();
 }
